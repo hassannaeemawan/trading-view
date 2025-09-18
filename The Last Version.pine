@@ -1,0 +1,362 @@
+//@version=5
+strategy("FVG", overlay = true, max_bars_back = 500, max_lines_count = 500, max_boxes_count = 500, max_labels_count = 500 , default_qty_type = strategy.percent_of_equity , initial_capital = 10 , currency = "usd")
+show_ses = input(true, '', inline = 'ses', group = 'Session Settings')
+ses_txt = input('Opening London to Opening New York', '', inline = 'ses', group = 'Session Settings')
+ses_ses = input.session('0830-1600', '', inline = 'ses', group = 'Session Settings')
+ses_css = input.color(#ff5d00, '', inline = 'ses', group = 'Session Settings')
+show_sesa = input(true, '', inline = 'sesa', group = 'Session Settings')
+sesa_txt = input('Asia', '', inline = 'sesa', group = 'Session Settings')
+sesa_ses = input.session('2100-0600', '', inline = 'sesa', group = 'Session Settings')
+sesa_css = input.color(#361ee9, '', inline = 'sesa', group = 'Session Settings')
+tz_incr = input.int(0, 'UTC (+/-)', group = 'Timezone')
+use_exchange = input(false, 'Use Exchange Timezone', group = 'Timezone')
+show_txt = input(true, 'Range Label', group = 'Session CSS')
+show_day_div = input(true, 'Show Daily Divider', group = 'Session CSS')
+length = input.int(5, minval = 3 , group = 'CHOCH')
+showBull = input(true, 'Bullish CHOCH', inline = 'bull', group = 'CHOCH')
+bullCss = input.color(#089981, '', inline = 'bull', group = 'CHOCH')
+showBear = input(true, 'Bearish CHOCH', inline = 'bear', group = 'CHOCH')
+bearCss = input.color(#f23645, '', inline = 'bear', group = 'CHOCH')
+ext = input.int(10, "Extend FVGs" , group = 'FVG')
+fiblv_color = input.color( color.aqua , "Fib Color" ,group = "Style" , inline = "Style" )
+n = bar_index
+tf = timeframe.period
+var tz = use_exchange ? syminfo.timezone :
+  str.format('UTC{0}{1}', tz_incr >= 0 ? '+' : '-', math.abs(tz_incr))
+is_ses = math.sign(nz(time(tf, ses_ses, tz)))
+is_sesa = math.sign(nz(time(tf, sesa_ses, tz)))
+var float max_sesa = na
+var float min_sesa = na
+import Penhan/Session/1 as session
+if show_ses
+    [maxa, mina ] = session.get_range(is_ses, ses_txt, ses_css , n , show_txt )
+    [max, min ] = session.get_range(is_sesa, sesa_txt, sesa_css , n , show_txt)
+    max_sesa := max
+    min_sesa := min
+day = dayofweek
+if day != day[1] and show_day_div
+    line.new(n, close + syminfo.mintick, n, close - syminfo.mintick, color  = color.gray, extend = extend.both, style  = line.style_dashed)
+plotshape(day != day[1] and day == 1 and show_day_div, "Sunday", shape.labeldown, location.top, na, text = "Sunday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 2 and show_day_div, "Monday", shape.labeldown, location.top, na, text = "Monday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 3 and show_day_div, "Tuesday", shape.labeldown, location.top, na, text = "Tuesday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 4 and show_day_div, "Wednesay", shape.labeldown, location.top, na, text = "Wednesday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 5 and show_day_div, "Thursday", shape.labeldown, location.top, na, text = "Thursday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 6 and show_day_div, "Friday", shape.labeldown, location.top, na, text = "Friday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+plotshape(day != day[1] and day == 7 and show_day_div, "Saturday", shape.labeldown, location.top, na, text = "Saturday", textcolor = color.gray, size = size.tiny, display = display.all - display.status_line, editable = false)
+type fractal
+    float value
+    int loc
+    bool iscrossed
+    float highest
+    float lowest
+var p = int(length/2)
+dh = math.sum(math.sign(high - high[1]), p)
+dl = math.sum(math.sign(low - low[1]), p)
+bullf = dh == -p and dh[p] == p and high[p] == ta.highest(length)
+bearf = dl == p and dl[p] == -p and low[p] == ta.lowest(length)
+bullf_count = ta.cum(bullf ? 1 : 0)
+bearf_count = ta.cum(bearf ? 1 : 0)
+var upper = fractal.new()
+var line lower_lvl = na
+var label ms_lbl = na
+var os = 0
+if bullf
+    upper.value := high[p]
+    upper.loc := n-p
+    upper.iscrossed := false
+
+var lower = fractal.new()
+if bearf
+    lower.value := low[p]
+    lower.loc := n-p
+    lower.iscrossed := false
+bool maxCrossAsiaSec = ta.cross(max_sesa , request.security("" , "15" , close))
+bool minCrossAsiaSec = ta.cross(min_sesa , request.security("" , "15" , close))
+bool upperValueCH = ta.crossover(close, upper.value)
+bool lowerValueCH = ta.crossunder(close, lower.value)
+bool bullConf = false
+bool bearConf = false
+int timeOfBullChoch = na
+int timeOfBearChoch = na
+bfvg = low > high[2] 
+sfvg = high < low[2]
+var bool confirmed_today = false
+if (dayofweek != dayofweek[1])
+    confirmed_today := false
+if (not confirmed_today and (maxCrossAsiaSec or minCrossAsiaSec))
+    confirmed_today := true
+var trade_opened_today = array.new_bool( 1, false) 
+if (dayofweek != dayofweek[1])
+    array.set(trade_opened_today , 0 , false)
+var bool crossed_high = false
+var bool crossed_low = false
+var bool session_validated = false 
+if (dayofweek != dayofweek[1])
+    crossed_high := false
+    crossed_low := false
+    session_validated := false
+if is_ses > 0
+    if (not session_validated) 
+        if (close > max_sesa)
+            crossed_high := true
+        if (close < min_sesa)
+            crossed_low := true
+        if (crossed_high and close < max_sesa) or (crossed_low and close > min_sesa)
+            session_validated := true 
+            is_ses := 1 
+            label.new(bar_index, close, "Valid Session", textcolor=color.white, style=label.style_diamond , size = size.tiny , yloc = yloc.abovebar)
+        else 
+            is_ses := -1
+var int MAX_LOOKBACK = 5000
+var int[] bullishFvgBars = array.new_int()
+var float[] bullishFvgTops = array.new_float()
+var float[] bullishFvgBottoms = array.new_float()
+var bool[] bullishFvgValid = array.new_bool()
+var int[] bearishFvgBars = array.new_int()
+var float[] bearishFvgTops = array.new_float()
+var float[] bearishFvgBottoms = array.new_float()
+var bool[] bearishFvgValid = array.new_bool()
+updateFvgValidity() =>
+    if array.size(bullishFvgBars) >0
+        for i = 0 to array.size(bullishFvgBars) - 1
+            if array.get(bullishFvgValid, i)
+                creationBar = array.get(bullishFvgBars, i)
+                bottom = array.get(bullishFvgBottoms, i)
+                barsSinceCreation = bar_index - creationBar
+                lookbackPeriod = math.min(barsSinceCreation + 1, MAX_LOOKBACK)
+                if barsSinceCreation >= 0
+                    lowestSinceCreation = ta.lowest(low, lookbackPeriod)
+                    if lowestSinceCreation <= bottom
+                        array.set(bullishFvgValid, i, false)
+    if array.size(bearishFvgBars) >0
+        for i = 0 to array.size(bearishFvgBars) - 1
+            if array.get(bearishFvgValid, i)
+                creationBar = array.get(bearishFvgBars, i)
+                top = array.get(bearishFvgTops, i)
+                barsSinceCreation = bar_index - creationBar
+                if barsSinceCreation >= 0
+                    lookbackPeriod = math.min(barsSinceCreation + 1, MAX_LOOKBACK)
+                    highestSinceCreation = ta.highest(high, lookbackPeriod)
+                    if highestSinceCreation >= top
+                        array.set(bearishFvgValid, i, false)
+updateFvgValidity()
+validFvg (barNow , priceNow , barPivot , pricePivot)=>
+    boxes = box.all
+    array.reverse(boxes)
+fvg (_dir)=>
+    int pass = na
+    if is_ses >0
+        if _dir == -1
+            if sfvg
+                box.new(left = bar_index-2, top = high, right = bar_index + ext, bottom = low[2], border_color = color.new(color.gray, 100), bgcolor = color.new(color.red, 85))
+                array.push(bearishFvgBars, bar_index)
+                array.push(bearishFvgTops, high)
+                array.push(bearishFvgBottoms, low[2])
+                array.push(bearishFvgValid, true)
+                pass := bar_index
+        if _dir == 1
+            if bfvg
+                box.new(left = bar_index - 2, top = low, right = bar_index + ext, bottom = high[2], border_color = color.new(color.gray, 100), bgcolor = color.new(color.green, 85))
+                array.push(bullishFvgBars, bar_index)
+                array.push(bullishFvgTops, low)
+                array.push(bullishFvgBottoms, high[2])
+                array.push(bullishFvgValid, true)
+                pass := bar_index
+    pass
+showPosition(dBar , dir , stoploss , tp1 , tp2  , tp3, price)=>
+    slLong = line.new(na, na, na, na, color=color.red)
+    entLineLong = line.new(na, na, na, na, color=color.white)
+    lineTp1Long = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    lineTp2Long = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    lineTp3Long = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    slShort = line.new(na, na, na, na, color=color.red)
+    entLineShort = line.new(na, na, na, na, color=color.white)
+    lineTp1Short = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    lineTp2Short = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    lineTp3Short = line.new(na , na , na , na , color = color.new (color.aqua , 50))
+    if dir <0
+        line.set_xy1(entLineShort, dBar, price)
+        line.set_xy2(entLineShort , dBar + 15 , price)
+        line.set_xy1(slShort, dBar, stoploss)
+        line.set_xy2(slShort , dBar + 15 , stoploss)
+        line.set_xy1(lineTp1Short, dBar, tp1)
+        line.set_xy2(lineTp1Short, dBar + 15, tp1)
+        line.set_xy1(lineTp2Short, dBar, tp2)
+        line.set_xy2(lineTp2Short, dBar + 15, tp2)
+        line.set_xy1(lineTp3Short, dBar, tp3)
+        line.set_xy2(lineTp3Short, dBar + 15, tp3)
+        linefill.new(slShort , entLineShort ,color.new(color.red , 80))
+        linefill.new(lineTp3Short , entLineShort ,color.new(color.green , 80))
+    if dir >0
+        line.set_xy1(entLineLong, dBar, price)
+        line.set_xy2(entLineLong , dBar + 15 , price)
+        line.set_xy1(slLong , dBar , stoploss)
+        line.set_xy2(slLong , dBar + 15 , stoploss)
+        line.set_xy1(lineTp1Long, dBar, tp1)
+        line.set_xy2(lineTp1Long, dBar + 15, tp1)
+        line.set_xy1(lineTp2Long, dBar, tp2)
+        line.set_xy2(lineTp2Long, dBar + 15, tp2)
+        line.set_xy1(lineTp3Long, dBar, tp3)
+        line.set_xy2(lineTp3Long, dBar + 15, tp3)
+        linefill.new(slLong , entLineLong ,color.new(color.red , 80))
+        linefill.new(lineTp3Long , entLineLong ,color.new(color.green , 80))
+import Penhan/fibs/2 as fib
+trade (a , b , bar , dir)=>
+    lv_tps = array.from(0.382 , 0.5 , 0.618 , 0.75 , -1 ,-1.5 , -2)
+    arrayTps = fib.fib_calc(a , b , bar , bar + 20 , dir , fiblv_color ,lv_tps , true )
+    arrayTps
+var targets_entry_short = array.new_float(6)
+var targets_entry_long = array.new_float(6)
+openShort(tp1 , tp2 , tp3 , entries , stoploss , sBar) =>
+    bool confermation = false
+    if is_ses > 0 and not array.get( trade_opened_today , 0 ) and confirmed_today
+        if strategy.position_size != 0
+            strategy.cancel_all()
+            strategy.close_all()
+        float validEntry = na
+        allboxes = box.all
+        array.reverse(allboxes)
+        for fvgs in allboxes 
+            if box.get_left(fvgs) < n and box.get_left(fvgs) > sBar - 2
+                for entry in entries
+                    if entry <= box.get_bottom(fvgs) and entry >= box.get_top(fvgs)
+                        validEntry := entry
+                        confermation := true
+                        break
+                    else
+                        confermation := false
+        var validFvgFound = false
+        for i = 0 to array.size(bearishFvgTops) - 1
+            if array.get(bearishFvgValid, i)
+                bottom = array.get(bearishFvgBottoms, i)
+                topPrice = array.get(bearishFvgTops, i)
+                if validEntry >= bottom and validEntry <= topPrice
+                    validFvgFound := true
+                    break
+        if confermation //and validFvgFound and 
+            capital = strategy.initial_capital
+            strategy.entry("Short", strategy.short, qty = capital / 2 , limit = validEntry , comment ="entry : " +str.tostring(validEntry) + " ")
+            array.set(targets_entry_short , 0 , validEntry)
+            array.set(targets_entry_short , 1 , tp1)
+            array.set(targets_entry_short , 2 , tp2)
+            array.set(targets_entry_short , 3 , tp3)
+            array.set(targets_entry_short , 4 , capital / 2 * -1)
+            array.set(targets_entry_short , 5 , stoploss)
+            showPosition(bar_index , -1 , stoploss , tp1 , tp2 , tp3 , validEntry)
+            array.set(trade_opened_today , 0 , true)
+if strategy.position_size < 0 
+    size = strategy.position_size
+    if size <= array.get(targets_entry_short , 4)
+        stoploss = array.get(targets_entry_short , 5)
+        strategy.exit("Exit1" , "Short" , qty = size / 3 , limit = array.get(targets_entry_short , 1) , stop = stoploss )
+    if strategy.position_size > array.get(targets_entry_short , 4)
+        newSl = strategy.position_avg_price
+        strategy.exit("Exit2" , "Short" , qty = size / 2 , limit = array.get(targets_entry_short , 2) , stop = newSl)
+        strategy.exit("Exit3" , "Short" , qty = size , limit = array.get(targets_entry_short , 3) , stop = newSl)
+bfvgBar = fvg(1)
+openLong(tp1, tp2, tp3 , entries , stoploss , sBar) =>
+    bool confermation = false
+    if is_ses > 0 and not array.get( trade_opened_today , 0 ) and confirmed_today
+        if strategy.position_size != 0
+            strategy.cancel_all()
+            strategy.close_all()
+        float validEntry = na
+        allboxes = box.all
+        array.reverse(allboxes)
+        for fvgs in allboxes 
+            if box.get_left(fvgs) < n and box.get_left(fvgs) > sBar - 2
+                for entry in entries
+                    if entry >= box.get_bottom(fvgs) and entry <= box.get_top(fvgs)
+                        validEntry := entry
+                        confermation := true
+                        break
+                    else
+                        confermation := false
+        var validFvgFound = false
+        for i = 0 to array.size(bullishFvgBottoms) - 1
+            if array.get(bullishFvgValid, i)
+                bottom = array.get(bullishFvgBottoms, i)
+                topPrice = array.get(bullishFvgTops, i)
+                if validEntry >= bottom and validEntry <= topPrice
+                    validFvgFound := true
+                    break
+        if confermation //and validFvgFound 
+            capital = strategy.initial_capital
+            strategy.entry("Long", strategy.long, qty = capital / 2, limit = validEntry )
+            array.set(targets_entry_long , 0 , validEntry)
+            array.set(targets_entry_long , 1 , tp1)
+            array.set(targets_entry_long , 2 , tp2)
+            array.set(targets_entry_long , 3 , tp3)
+            array.set(targets_entry_long , 4 , capital / 2)
+            array.set(targets_entry_long , 5 , stoploss)
+            showPosition(bar_index , 1 , stoploss , tp1 , tp2 , tp3 , validEntry)
+            array.set(trade_opened_today , 0 , true)
+if strategy.position_size > 0 
+    size = strategy.position_size
+    if size >=  array.get(targets_entry_long , 4)
+        stoploss = array.get(targets_entry_long , 5)
+        strategy.exit("Exit1" , "Long" , qty = size / 3 , limit = array.get(targets_entry_long , 1) , stop = stoploss )
+    if strategy.position_size < array.get(targets_entry_long , 4)
+        newSl = strategy.position_avg_price
+        strategy.exit("Exit2" , "Long" , qty = size / 2, limit = array.get(targets_entry_long , 2) , stop = newSl)
+        strategy.exit("Exit3" , "Long" , qty = size , limit = array.get(targets_entry_long , 3) , stop = newSl)
+if upperValueCH and not upper.iscrossed
+    if os == -1
+        if is_ses > 0
+            k = 2
+            min = low[1]
+            for i = 2 to (n - upper.loc)-1
+                min := math.min(low[i], min)
+                k := low[i] == min ? i : k
+            lvls = trade ( upper.value , min , n, -1)
+            entries = array.from( array.get(lvls , 3 ) , array.get(lvls , 2 ) , array.get(lvls , 1 ) , array.get(lvls , 0))
+            tp1 = array.get(lvls , 4)
+            tp2 = array.get(lvls , 5)
+            tp3 = array.get(lvls , 6)
+            array.remove(lvls , 6)
+            array.remove(lvls , 5)
+            array.remove(lvls , 4)
+            var float[] indexLvls = array.from(0.382, 0.5, 0.618 , 0.75) 
+            for i = 0 to array.size(lvls) - 1
+                lvl = array.get(lvls, i)
+                line.new(n, lvl, n + 10, lvl, color=color.blue, width=1)
+                label.new(n + 10, lvl, text=str.tostring(array.get(indexLvls , i)), style=label.style_none, textcolor=color.blue)
+            if bfvgBar[1] < n or bfvgBar <= n or bfvgBar[2] < n
+                openLong( tp1 , tp2 , tp3 , entries , min , n-k)
+            timeOfBullChoch := time
+            line.new(upper.loc, upper.value, n , upper.value, color = showBull ? bullCss : na)
+            ms_lbl := label.new(int(math.avg(n, upper.loc)), upper.value, 'ChoCH' , color = color(na), textcolor = showBull ? bullCss : na, style = label.style_label_down, size = size.tiny)    
+    upper.iscrossed := true
+    os := 1
+sfvgBar = fvg (-1)
+if lowerValueCH and not lower.iscrossed
+    if os == 1
+        if is_ses > 0
+            k = 2
+            max = high[1]
+            for i = 2 to (n - lower.loc)-1
+                max := math.max(high[i], max)
+                k := high[i] == max ? i : k
+            lvls = trade (max, lower.value , n, 1)
+            entries = array.from( array.get(lvls , 3 ) , array.get(lvls , 2 ) , array.get(lvls , 1 ) , array.get(lvls , 0))
+            tp1 = array.get(lvls , 4)
+            tp2 = array.get(lvls , 5)
+            tp3 = array.get(lvls , 6)
+            array.remove(lvls , 6)
+            array.remove(lvls , 5)
+            array.remove(lvls , 4)
+            var float[] indexLvls = array.from(0.382, 0.5, 0.618 , 0.75) 
+            for i = 0 to array.size(lvls) - 1
+                lvl = array.get(lvls, i)
+                line.new(n, lvl, n + 10, lvl, color=color.blue, width=1)
+                label.new(n + 10, lvl, text=str.tostring(array.get(indexLvls , i)), style=label.style_none, textcolor=color.blue)
+            if sfvgBar[1] < n or sfvgBar < n 
+                openShort( tp1 , tp2  , tp3, entries , max , n-k)
+            line.new(lower.loc, lower.value, n, lower.value, color = showBear ? bearCss : na)
+            label.new(int(math.avg(n, lower.loc)), lower.value, 'ChoCH' , color = color(na), textcolor = showBear ? bearCss : na, style = label.style_label_up, size = size.tiny)
+    lower.iscrossed := true
+    os := -1
+if is_ses <= 0
+    strategy.cancel_all()
+    if strategy.position_size != 0 
+        strategy.close_all()
